@@ -1,7 +1,6 @@
+import { redirect } from "next/navigation";
+
+// The events list is the home page; it sends signed-out users to /login.
 export default function Home() {
-  return (
-    <main className="flex min-h-screen items-center justify-center">
-      <h1 className="text-2xl font-semibold">Event Ticket Booking</h1>
-    </main>
-  );
+  redirect("/events");
 }

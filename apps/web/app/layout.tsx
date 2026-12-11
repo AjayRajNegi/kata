@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import localFont from "next/font/local";
+import { AuthProvider } from "@/components/auth-provider";
 import { cn } from "@/lib/utils";
 import "./globals.css";
 
@@ -27,7 +28,9 @@ export default function RootLayout({
       lang="en"
       className={cn("font-sans", geistSans.variable, geistMono.variable)}
     >
-      <body>{children}</body>
+      <body>
+        <AuthProvider>{children}</AuthProvider>
+      </body>
     </html>
   );
 }

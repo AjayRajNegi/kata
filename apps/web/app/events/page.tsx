@@ -1,6 +1,7 @@
 "use client";
 
 import type { Booking, Event } from "@repo/types";
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useAuth } from "@/components/auth-provider";
 import { BookDialog } from "@/components/events/book-dialog";
@@ -76,7 +77,12 @@ export default function EventsPage() {
 
   return (
     <main className="mx-auto grid max-w-6xl gap-6 p-4 sm:p-8">
-      <h1 className="text-2xl font-semibold">Upcoming events</h1>
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h1 className="text-2xl font-semibold">Upcoming events</h1>
+        <Link href="/bookings" className="text-sm underline underline-offset-4">
+          My bookings
+        </Link>
+      </div>
 
       <EventSearchBar
         disabled={loading}

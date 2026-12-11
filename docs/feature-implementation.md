@@ -1,7 +1,7 @@
 description: Implement an approved task.
 ---
 
-Implement task `A1` to `A4`.
+Implement task `E1` to `E6`.
 
 ## Before coding
 
@@ -19,7 +19,7 @@ DO NOT test the code, I will do it myself.
 
 ## Implementation rules
 
-1. Implement `A1` to `A4`.
+1. Implement `E1` to `E6`.
 2. Do not implement functionality listed as out of scope.
 3. Preserve existing behavior outside this task.
 4. Do not introduce new dependencies unless the task explicitly

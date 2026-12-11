@@ -1,7 +1,7 @@
 description: Implement an approved task.
 ---
 
-Implement task `S3` to `S4`.
+Implement task `S5` to `S6`.
 
 ## Before coding
 
@@ -19,7 +19,7 @@ DO NOT test the code, I will do it myself.
 
 ## Implementation rules
 
-1. Implement `S3` to `S4`.
+1. Implement `S5` to `S6`.
 2. Do not implement functionality listed as out of scope.
 3. Preserve existing behavior outside this task.
 4. Do not introduce new dependencies unless the task explicitly

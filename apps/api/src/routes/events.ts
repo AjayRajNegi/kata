@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { authenticate, requireAdmin } from "../middleware/auth.js";
+import { bookTickets } from "../services/bookings.js";
 import {
   addSeats,
   createEvent,
@@ -52,4 +53,15 @@ eventsRouter.post("/:id/add-seats", requireAdmin, async (req, res) => {
   const body = (req.body ?? {}) as Record<string, unknown>;
   const data = await addSeats(req.params["id"] as string, body["seats"]);
   res.json({ data, message: "Seats added" });
+});
+
+// B1 (any authenticated user)
+eventsRouter.post("/:id/book", async (req, res) => {
+  const body = (req.body ?? {}) as Record<string, unknown>;
+  const data = await bookTickets(
+    req.user!.id,
+    req.params["id"] as string,
+    body["tickets"],
+  );
+  res.status(201).json({ data, message: "Booking confirmed" });
 });

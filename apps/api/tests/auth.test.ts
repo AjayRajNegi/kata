@@ -101,6 +101,30 @@ describe("A1 — POST /api/auth/register", () => {
     },
   );
 
+  it("ignores a role in the body (users cannot self-register as admin)", async () => {
+    const res = await request(app)
+      .post("/api/auth/register")
+      .send({ ...validUser, role: "ADMIN" });
+
+    expect(res.status).toBe(201);
+    expect(res.body.data.user.role).toBe("USER");
+    const stored = await prisma.user.findUniqueOrThrow({
+      where: { email: validUser.email },
+    });
+    expect(stored.role).toBe("USER");
+  });
+
+  it("rejects non-string fields with 400", async () => {
+    const res = await request(app)
+      .post("/api/auth/register")
+      .send({ name: 123, email: ["a@b.c"], password: { p: 1 } });
+
+    expect(res.status).toBe(400);
+    expect(res.body.details).toEqual({
+      fields: ["name", "email", "password"],
+    });
+  });
+
   it("rejects blank fields with 400", async () => {
     const res = await request(app)
       .post("/api/auth/register")
@@ -133,6 +157,30 @@ describe("A2 — POST /api/auth/login", () => {
     const payload = jwt.verify(res.body.data.token, jwtSecret()) as JwtPayload;
     expect(payload.sub).toBe(res.body.data.user.id);
     expect(payload["role"]).toBe("USER");
+  });
+
+  it("never returns the password hash", async () => {
+    const res = await request(app)
+      .post("/api/auth/login")
+      .send({ email: validUser.email, password: validUser.password });
+
+    expect(res.body.data.user).not.toHaveProperty("password");
+    expect(JSON.stringify(res.body)).not.toContain("$2");
+  });
+
+  it("returns the stored role for an admin", async () => {
+    await prisma.user.update({
+      where: { email: validUser.email },
+      data: { role: "ADMIN" },
+    });
+
+    const res = await request(app)
+      .post("/api/auth/login")
+      .send({ email: validUser.email, password: validUser.password });
+
+    expect(res.body.data.user.role).toBe("ADMIN");
+    const payload = jwt.verify(res.body.data.token, jwtSecret()) as JwtPayload;
+    expect(payload["role"]).toBe("ADMIN");
   });
 
   it("rejects a wrong password with 401", async () => {
@@ -216,6 +264,27 @@ describe("A3 — authenticate middleware", () => {
 
     expect(res.status).toBe(401);
     expect(res.body.error).toBe("Token expired");
+  });
+
+  it("rejects an empty Bearer token", async () => {
+    const res = await request(testApp)
+      .get("/protected")
+      .set("Authorization", "Bearer ");
+
+    expect(res.status).toBe(401);
+  });
+
+  it.each([
+    ["no subject", { role: "USER" }],
+    ["an unknown role", { sub: "user-1", role: "SUPERUSER" }],
+    ["no role", { sub: "user-1" }],
+  ])("rejects a correctly signed token with %s", async (_label, payload) => {
+    const token = jwt.sign(payload, jwtSecret());
+    const res = await request(testApp)
+      .get("/protected")
+      .set("Authorization", `Bearer ${token}`);
+
+    expect(res.status).toBe(401);
   });
 
   it("attaches the user to the request for a valid token", async () => {

@@ -183,6 +183,9 @@ describe("E2 — POST /api/events", () => {
     ["seatsAvailable", -1],
     ["seatsAvailable", 2.5],
     ["seatsAvailable", "10"],
+    ["seatsAvailable", 2_147_483_648],
+    ["ticketPrice", "123456789"],
+    ["name", 42],
   ])("rejects an invalid %s (%p) with 400", async (field, value) => {
     const res = await request(app)
       .post("/api/events")
@@ -270,6 +273,26 @@ describe("E3 — PUT /api/events/:id", () => {
 
     expect(res.status).toBe(400);
     expect(res.body.details).toEqual({ fields: ["seatsAvailable"] });
+  });
+});
+
+describe("E3 — updates and existing bookings", () => {
+  it("does not change the locked price of existing bookings", async () => {
+    const event = await insertEvent({ ticketPrice: "10.00" });
+    const { id: userId } = await createUserWithToken("USER");
+    const booking = await prisma.booking.create({
+      data: { userId, eventId: event.id, tickets: 2, totalPrice: "20.00" },
+    });
+
+    await request(app)
+      .put(`/api/events/${event.id}`)
+      .set(auth(adminToken))
+      .send(eventBody({ code: event.code, ticketPrice: "99.00" }));
+
+    const stored = await prisma.booking.findUniqueOrThrow({
+      where: { id: booking.id },
+    });
+    expect(stored.totalPrice.toFixed(2)).toBe("20.00");
   });
 });
 
@@ -409,6 +432,21 @@ describe("E5 — GET /api/events/search", () => {
     expect(codes).toEqual(["FOOT"]);
   });
 
+  it("rejects a repeated parameter with 400", async () => {
+    const res = await request(app)
+      .get("/api/events/search?name=rock&name=tech")
+      .set(auth(userToken));
+
+    expect(res.status).toBe(400);
+    expect(res.body.details).toEqual({ fields: ["name"] });
+  });
+
+  it("returns nothing when priceMin is above priceMax", async () => {
+    expect((await search({ priceMin: "100", priceMax: "10" })).codes).toEqual(
+      [],
+    );
+  });
+
   it("never returns past events", async () => {
     expect((await search({ name: "Old" })).codes).toEqual([]);
   });
@@ -456,6 +494,33 @@ describe("E6 — POST /api/events/:id/add-seats", () => {
       expect(unchanged.seatsAvailable).toBe(10);
     },
   );
+
+  it("rejects a count that would overflow the seat total, without changing seats", async () => {
+    const event = await insertEvent({ seatsAvailable: 2_147_483_000 });
+
+    const res = await request(app)
+      .post(`/api/events/${event.id}/add-seats`)
+      .set(auth(adminToken))
+      .send({ seats: 1_000 });
+
+    expect(res.status).toBe(400);
+    const unchanged = await prisma.event.findUniqueOrThrow({
+      where: { id: event.id },
+    });
+    expect(unchanged.seatsAvailable).toBe(2_147_483_000);
+  });
+
+  it("allows adding seats to a sold-out event", async () => {
+    const event = await insertEvent({ seatsAvailable: 0 });
+
+    const res = await request(app)
+      .post(`/api/events/${event.id}/add-seats`)
+      .set(auth(adminToken))
+      .send({ seats: 3 });
+
+    expect(res.status).toBe(200);
+    expect(res.body.data.seatsAvailable).toBe(3);
+  });
 
   it("returns 404 for an unknown id", async () => {
     const res = await request(app)

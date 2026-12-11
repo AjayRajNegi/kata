@@ -205,6 +205,65 @@ describe("B1 — POST /api/events/:id/book", () => {
     },
   );
 
+  it("blocks an event starting right now", async () => {
+    const event = await insertEvent({
+      dateTime: new Date(),
+      seatsAvailable: 5,
+    });
+
+    const res = await book(user.token, event.id, { tickets: 1 });
+
+    expect(res.status).toBe(400);
+    expect(await seatsOf(event.id)).toBe(5);
+  });
+
+  it("rejects a booking whose total exceeds the maximum, without changing seats", async () => {
+    const event = await insertEvent({
+      ticketPrice: "99999999.99",
+      seatsAvailable: 5,
+    });
+
+    const res = await book(user.token, event.id, { tickets: 2 });
+
+    expect(res.status).toBe(400);
+    expect(await seatsOf(event.id)).toBe(5);
+    expect(await prisma.booking.count()).toBe(0);
+  });
+
+  it("lets admins book like any other user", async () => {
+    const admin = await createUserWithToken("ADMIN");
+    const event = await insertEvent();
+
+    const res = await book(admin.token, event.id, { tickets: 1 });
+
+    expect(res.status).toBe(201);
+  });
+
+  it("rejects a valid token whose user was deleted, without changing seats", async () => {
+    const ghost = await createUserWithToken("USER");
+    await prisma.user.delete({ where: { id: ghost.id } });
+    const event = await insertEvent({ seatsAvailable: 5 });
+
+    const res = await book(ghost.token, event.id, { tickets: 1 });
+
+    expect(res.status).toBe(401);
+    expect(await seatsOf(event.id)).toBe(5);
+  });
+
+  it("makes cancelled seats bookable again", async () => {
+    const event = await insertEvent({ seatsAvailable: 2 });
+    const first = await book(user.token, event.id, { tickets: 2 });
+    expect((await book(otherUser.token, event.id, { tickets: 1 })).status).toBe(
+      409,
+    );
+
+    await cancel(user.token, first.body.data.id);
+    const retry = await book(otherUser.token, event.id, { tickets: 2 });
+
+    expect(retry.status).toBe(201);
+    expect(await seatsOf(event.id)).toBe(0);
+  });
+
   it("returns 404 for an unknown event", async () => {
     const res = await book(user.token, "does-not-exist", { tickets: 1 });
     expect(res.status).toBe(404);
@@ -341,6 +400,17 @@ describe("B3 — POST /api/bookings/:id/cancel", () => {
 
     expect(results.filter((r) => r.status === 200)).toHaveLength(1);
     expect(await seatsOf(event.id)).toBe(10);
+  });
+
+  it("does not let the owner of a cancelled booking re-cancel after the event", async () => {
+    const event = await insertEvent({ dateTime: daysFromNow(-1) });
+    const booking = await insertBooking(user.id, event.id, {
+      status: "CANCELLED",
+    });
+
+    const res = await cancel(user.token, booking.id);
+
+    expect(res.status).toBe(409);
   });
 
   it("returns 404 for an unknown booking", async () => {

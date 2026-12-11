@@ -16,6 +16,9 @@ export const EVENT_CATEGORIES: readonly EventCategory[] = [
 /** Non-negative amount with at most 2 decimals that fits Decimal(10, 2). */
 const PRICE_PATTERN = /^\d{1,8}(\.\d{1,2})?$/;
 
+/** Largest value a Postgres INTEGER column (seat counts) can hold. */
+export const MAX_SEATS = 2_147_483_647;
+
 export interface EventInput {
   code: string;
   name: string;
@@ -103,7 +106,8 @@ export function parseEventInput(body: unknown): EventInput {
   if (
     typeof seatsAvailable !== "number" ||
     !Number.isInteger(seatsAvailable) ||
-    seatsAvailable < 0
+    seatsAvailable < 0 ||
+    seatsAvailable > MAX_SEATS
   ) {
     invalid.push("seatsAvailable");
   }
@@ -280,18 +284,27 @@ export async function searchEvents(
 
 /** E6 */
 export async function addSeats(id: string, seats: unknown): Promise<EventDto> {
-  if (typeof seats !== "number" || !Number.isInteger(seats) || seats < 1) {
+  if (
+    typeof seats !== "number" ||
+    !Number.isInteger(seats) ||
+    seats < 1 ||
+    seats > MAX_SEATS
+  ) {
     throw new HttpError(400, "Validation failed", { fields: ["seats"] });
   }
 
-  try {
-    const event = await prisma.event.update({
-      where: { id },
-      data: { seatsAvailable: { increment: seats } },
+  // Conditional increment so the total can never overflow the INTEGER column.
+  const { count } = await prisma.event.updateMany({
+    where: { id, seatsAvailable: { lte: MAX_SEATS - seats } },
+    data: { seatsAvailable: { increment: seats } },
+  });
+
+  const event = await prisma.event.findUnique({ where: { id } });
+  if (!event) throw eventNotFound();
+  if (count === 0) {
+    throw new HttpError(400, "Seat count would exceed the maximum", {
+      fields: ["seats"],
     });
-    return toEventDto(event);
-  } catch (err) {
-    if (isPrismaError(err, "P2025")) throw eventNotFound();
-    throw err;
   }
+  return toEventDto(event);
 }

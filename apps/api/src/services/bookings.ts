@@ -1,11 +1,15 @@
 import type { Booking as BookingDto } from "@repo/types";
-import type {
-  Booking as BookingRecord,
-  Event as EventRecord,
+import {
+  Prisma,
+  type Booking as BookingRecord,
+  type Event as EventRecord,
 } from "../generated/prisma/client.js";
 import { HttpError } from "../middleware/errorHandler.js";
 import { prisma } from "../prisma/client.js";
 import { toEventDto } from "./events.js";
+
+/** Largest value Booking.totalPrice (Decimal(10, 2)) can hold. */
+const MAX_TOTAL_PRICE = new Prisma.Decimal("99999999.99");
 
 export function toBookingDto(
   booking: BookingRecord & { event: EventRecord },
@@ -52,6 +56,13 @@ export async function bookTickets(
       });
     }
 
+    const totalPrice = event.ticketPrice.mul(tickets);
+    if (totalPrice.greaterThan(MAX_TOTAL_PRICE)) {
+      throw new HttpError(400, "Total price exceeds the maximum per booking", {
+        fields: ["tickets"],
+      });
+    }
+
     // Conditional decrement: fails (count 0) if a concurrent booking took
     // the seats after the read above, so seats can never go negative.
     const { count } = await tx.event.updateMany({
@@ -62,16 +73,22 @@ export async function bookTickets(
       throw new HttpError(409, "Not enough seats available");
     }
 
-    const booking = await tx.booking.create({
-      data: {
-        userId,
-        eventId,
-        tickets,
-        totalPrice: event.ticketPrice.mul(tickets),
-      },
-      include: { event: true },
-    });
-    return toBookingDto(booking);
+    try {
+      const booking = await tx.booking.create({
+        data: { userId, eventId, tickets, totalPrice },
+        include: { event: true },
+      });
+      return toBookingDto(booking);
+    } catch (err) {
+      // A valid token whose user has since been deleted.
+      if (
+        err instanceof Prisma.PrismaClientKnownRequestError &&
+        err.code === "P2003"
+      ) {
+        throw new HttpError(401, "User no longer exists");
+      }
+      throw err;
+    }
   });
 }
 

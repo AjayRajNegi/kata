@@ -2,23 +2,26 @@
 
 import type { EventCategory } from "@repo/types";
 import { useState, type FormEvent } from "react";
+import { FormField } from "@/components/form-field";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
   NativeSelect,
   NativeSelectOption,
 } from "@/components/ui/native-select";
+import { Spinner } from "@/components/ui/spinner";
 import { CATEGORY_LABELS } from "@/lib/format";
+import {
+  hasErrors,
+  validateSearch,
+  type FieldErrors,
+  type SearchFormValues,
+} from "@/lib/validation";
 
-interface Filters {
+interface Filters extends SearchFormValues {
   name: string;
   venue: string;
   category: EventCategory | "";
-  dateFrom: string;
-  dateTo: string;
-  priceMin: string;
-  priceMax: string;
 }
 
 const EMPTY_FILTERS: Filters = {
@@ -55,8 +58,8 @@ function toSearchParams(filters: Filters): string {
       new Date(`${filters.dateTo}T23:59:59.999`).toISOString(),
     );
   }
-  if (filters.priceMin) params.set("priceMin", filters.priceMin);
-  if (filters.priceMax) params.set("priceMax", filters.priceMax);
+  if (filters.priceMin.trim()) params.set("priceMin", filters.priceMin.trim());
+  if (filters.priceMax.trim()) params.set("priceMax", filters.priceMax.trim());
   return params.toString();
 }
 
@@ -65,26 +68,34 @@ interface EventSearchBarProps {
   onSearch: (query: string) => void;
   /** Called when the filters are cleared, to go back to the plain listing. */
   onReset: () => void;
-  disabled?: boolean;
+  /** A search is in flight. */
+  pending?: boolean;
 }
 
 export function EventSearchBar({
   onSearch,
   onReset,
-  disabled,
+  pending,
 }: EventSearchBarProps) {
   const [filters, setFilters] = useState<Filters>(EMPTY_FILTERS);
+  const [errors, setErrors] = useState<FieldErrors<keyof SearchFormValues>>({});
 
-  const update = (key: keyof Filters) => (e: { target: { value: string } }) =>
+  const update = (key: keyof Filters) => (e: { target: { value: string } }) => {
     setFilters((prev) => ({ ...prev, [key]: e.target.value }));
+    setErrors((prev) => ({ ...prev, [key]: undefined }));
+  };
 
   function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    const clientErrors = validateSearch(filters);
+    setErrors(clientErrors);
+    if (hasErrors(clientErrors)) return;
     onSearch(toSearchParams(filters));
   }
 
   function handleReset() {
     setFilters(EMPTY_FILTERS);
+    setErrors({});
     onReset();
   }
 
@@ -93,25 +104,22 @@ export function EventSearchBar({
       role="search"
       aria-label="Search events"
       onSubmit={handleSubmit}
+      noValidate
       className="grid gap-4 rounded-xl border p-4 sm:grid-cols-2 lg:grid-cols-4"
     >
-      <div className="grid gap-2">
-        <Label htmlFor="search-name">Name</Label>
-        <Input
-          id="search-name"
-          value={filters.name}
-          onChange={update("name")}
-        />
-      </div>
-      <div className="grid gap-2">
-        <Label htmlFor="search-venue">Venue</Label>
-        <Input
-          id="search-venue"
-          value={filters.venue}
-          onChange={update("venue")}
-        />
-      </div>
-      <div className="grid gap-2">
+      <FormField
+        id="search-name"
+        label="Name"
+        value={filters.name}
+        onChange={update("name")}
+      />
+      <FormField
+        id="search-venue"
+        label="Venue"
+        value={filters.venue}
+        onChange={update("venue")}
+      />
+      <div className="grid content-start gap-2">
         <Label htmlFor="search-category">Category</Label>
         <NativeSelect
           id="search-category"
@@ -127,55 +135,61 @@ export function EventSearchBar({
           ))}
         </NativeSelect>
       </div>
-      <fieldset className="grid gap-2">
-        <legend className="mb-2 text-sm font-medium">Price</legend>
-        <div className="flex items-center gap-2">
-          <Input
-            aria-label="Minimum price"
-            placeholder="Min"
-            type="number"
-            min="0"
-            step="0.01"
-            inputMode="decimal"
-            value={filters.priceMin}
-            onChange={update("priceMin")}
-          />
-          <span aria-hidden="true">–</span>
-          <Input
-            aria-label="Maximum price"
-            placeholder="Max"
-            type="number"
-            min="0"
-            step="0.01"
-            inputMode="decimal"
-            value={filters.priceMax}
-            onChange={update("priceMax")}
-          />
-        </div>
-      </fieldset>
-      <div className="grid gap-2">
-        <Label htmlFor="search-date-from">From date</Label>
-        <Input
-          id="search-date-from"
-          type="date"
-          value={filters.dateFrom}
-          onChange={update("dateFrom")}
+      <div className="grid grid-cols-2 gap-2">
+        <FormField
+          id="search-price-min"
+          label="Min price"
+          type="number"
+          min="0"
+          step="0.01"
+          inputMode="decimal"
+          value={filters.priceMin}
+          onChange={update("priceMin")}
+          error={errors.priceMin}
+        />
+        <FormField
+          id="search-price-max"
+          label="Max price"
+          type="number"
+          min="0"
+          step="0.01"
+          inputMode="decimal"
+          value={filters.priceMax}
+          onChange={update("priceMax")}
+          error={errors.priceMax}
         />
       </div>
-      <div className="grid gap-2">
-        <Label htmlFor="search-date-to">To date</Label>
-        <Input
-          id="search-date-to"
-          type="date"
-          value={filters.dateTo}
-          onChange={update("dateTo")}
-        />
-      </div>
-      <div className="flex items-end gap-2 sm:col-span-2">
-        <Button type="submit" disabled={disabled}>
+      <FormField
+        id="search-date-from"
+        label="From date"
+        type="date"
+        value={filters.dateFrom}
+        onChange={update("dateFrom")}
+        error={errors.dateFrom}
+      />
+      <FormField
+        id="search-date-to"
+        label="To date"
+        type="date"
+        value={filters.dateTo}
+        onChange={update("dateTo")}
+        error={errors.dateTo}
+      />
+      <div className="flex flex-wrap items-end gap-2 sm:col-span-2">
+        <Button
+          type="submit"
+          disabled={pending}
+          className="flex-1 sm:flex-none"
+        >
+          {pending ? <Spinner aria-hidden="true" /> : null}
           Search
         </Button>
-        <Button type="button" variant="outline" onClick={handleReset}>
+        <Button
+          type="button"
+          variant="outline"
+          onClick={handleReset}
+          className="flex-1 sm:flex-none"
+        >
           Clear
         </Button>
       </div>

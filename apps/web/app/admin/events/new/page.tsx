@@ -2,6 +2,7 @@
 
 import type { Event } from "@repo/types";
 import { useRouter } from "next/navigation";
+import { toast } from "sonner";
 import { EventForm } from "@/components/admin/event-form";
 import { useAuth } from "@/components/auth-provider";
 import { apiFetch } from "@/lib/api";
@@ -17,11 +18,12 @@ export default function CreateEventPage() {
       <EventForm
         submitLabel="Create event"
         onSubmit={async (payload) => {
-          await apiFetch<Event>("/api/events", {
+          const created = await apiFetch<Event>("/api/events", {
             method: "POST",
             body: payload,
             token,
           });
+          toast.success(`${created.name} was created`);
           router.push("/admin");
         }}
       />

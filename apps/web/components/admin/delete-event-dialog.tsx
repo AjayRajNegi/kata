@@ -13,7 +13,8 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { ApiError, apiFetch } from "@/lib/api";
+import { Spinner } from "@/components/ui/spinner";
+import { apiFetch, notifyError } from "@/lib/api";
 
 interface DeleteEventDialogProps {
   event: Event | null;
@@ -30,7 +31,6 @@ export function DeleteEventDialog({
   onDeleted,
 }: DeleteEventDialogProps) {
   const { token } = useAuth();
-  const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   if (!event) return null;
@@ -38,7 +38,6 @@ export function DeleteEventDialog({
   async function handleConfirm() {
     if (!event) return;
     setSubmitting(true);
-    setError(null);
     try {
       await apiFetch<null>(`/api/events/${event.id}`, {
         method: "DELETE",
@@ -47,9 +46,7 @@ export function DeleteEventDialog({
       onDeleted(event);
     } catch (err) {
       // 409 when the event has bookings.
-      setError(
-        err instanceof ApiError ? err.message : "Could not delete the event",
-      );
+      notifyError(err, "Could not delete the event");
     } finally {
       setSubmitting(false);
     }
@@ -70,11 +67,6 @@ export function DeleteEventDialog({
             undone.
           </AlertDialogDescription>
         </AlertDialogHeader>
-        {error ? (
-          <p role="alert" className="text-sm text-destructive">
-            {error}
-          </p>
-        ) : null}
         <AlertDialogFooter>
           <AlertDialogCancel disabled={submitting}>
             Keep event
@@ -84,7 +76,14 @@ export function DeleteEventDialog({
             disabled={submitting}
             onClick={handleConfirm}
           >
-            {submitting ? "Deleting…" : "Delete event"}
+            {submitting ? (
+              <>
+                <Spinner aria-hidden="true" />
+                Deleting…
+              </>
+            ) : (
+              "Delete event"
+            )}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

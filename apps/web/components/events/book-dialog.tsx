@@ -4,6 +4,7 @@ import type { Booking, Event } from "@repo/types";
 import { MinusIcon, PlusIcon } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { useAuth } from "@/components/auth-provider";
+import { SubmitButton } from "@/components/submit-button";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -15,7 +16,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { ApiError, apiFetch } from "@/lib/api";
+import { apiFetch, notifyError } from "@/lib/api";
 import { formatDateTime, formatPrice, totalPrice } from "@/lib/format";
 import type { EventAvailability } from "./event-card";
 
@@ -40,7 +41,6 @@ export function BookDialog({
 }: BookDialogProps) {
   const { token } = useAuth();
   const [ticketsInput, setTicketsInput] = useState("1");
-  const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   if (!event) return null;
@@ -61,7 +61,6 @@ export function BookDialog({
     e.preventDefault();
     if (!event || unavailable || !validCount) return;
     setSubmitting(true);
-    setError(null);
     try {
       const booking = await apiFetch<Booking>(`/api/events/${event.id}/book`, {
         method: "POST",
@@ -70,14 +69,19 @@ export function BookDialog({
       });
       onBooked(booking);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Booking failed");
+      notifyError(err, "Booking failed");
     } finally {
       setSubmitting(false);
     }
   }
 
   return (
-    <Dialog open={open} onOpenChange={(next) => onOpenChange(next)}>
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!submitting) onOpenChange(next);
+      }}
+    >
       <DialogContent>
         <form onSubmit={handleSubmit} className="grid gap-4">
           <DialogHeader>
@@ -144,26 +148,22 @@ export function BookDialog({
             </div>
           )}
 
-          {error ? (
-            <p role="alert" className="text-sm text-destructive">
-              {error}
-            </p>
-          ) : null}
-
           <DialogFooter>
             <Button
               type="button"
               variant="outline"
+              disabled={submitting}
               onClick={() => onOpenChange(false)}
             >
               Cancel
             </Button>
-            <Button
-              type="submit"
-              disabled={unavailable || !validCount || submitting}
+            <SubmitButton
+              disabled={unavailable || !validCount}
+              pending={submitting}
+              pendingLabel="Booking…"
             >
-              {submitting ? "Booking…" : "Confirm booking"}
-            </Button>
+              Confirm booking
+            </SubmitButton>
           </DialogFooter>
         </form>
       </DialogContent>

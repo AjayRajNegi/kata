@@ -3,11 +3,13 @@
 import type { Event } from "@repo/types";
 import { useEffect, useState } from "react";
 import { useAuth } from "@/components/auth-provider";
-import { ApiError, apiFetch } from "@/lib/api";
+import { apiFetch, notifyError } from "@/lib/api";
 
 export interface UpcomingEventsState {
+  /** null while the first load is in flight. */
   events: Event[] | null;
-  error: string | null;
+  failed: boolean;
+  reload: () => void;
   setEvents: (update: (events: Event[]) => Event[]) => void;
 }
 
@@ -17,33 +19,40 @@ export interface UpcomingEventsState {
  */
 export function useUpcomingEvents(): UpcomingEventsState {
   const { token } = useAuth();
-  const [events, setEventsState] = useState<Event[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [reloadCount, setReloadCount] = useState(0);
+  const [state, setState] = useState<{
+    key: number;
+    events: Event[] | null;
+    failed: boolean;
+  }>({ key: -1, events: null, failed: false });
 
   useEffect(() => {
     if (!token) return;
     let cancelled = false;
     apiFetch<Event[]>("/api/events", { token }).then(
-      (loaded) => {
-        if (!cancelled) setEventsState(loaded);
+      (events) => {
+        if (!cancelled) setState({ key: reloadCount, events, failed: false });
       },
       (err: unknown) => {
-        if (!cancelled) {
-          setError(
-            err instanceof ApiError ? err.message : "Could not load events",
-          );
-        }
+        if (cancelled) return;
+        notifyError(err, "Could not load events");
+        setState({ key: reloadCount, events: null, failed: true });
       },
     );
     return () => {
       cancelled = true;
     };
-  }, [token]);
+  }, [token, reloadCount]);
+
+  const loading = state.key !== reloadCount;
 
   return {
-    events,
-    error,
+    events: loading ? null : state.events,
+    failed: !loading && state.failed,
+    reload: () => setReloadCount((n) => n + 1),
     setEvents: (update) =>
-      setEventsState((prev) => (prev ? update(prev) : prev)),
+      setState((prev) =>
+        prev.events ? { ...prev, events: update(prev.events) } : prev,
+      ),
   };
 }

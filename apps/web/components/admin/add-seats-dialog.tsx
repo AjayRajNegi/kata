@@ -4,6 +4,7 @@ import type { Event } from "@repo/types";
 import { useState, type FormEvent } from "react";
 import { useAuth } from "@/components/auth-provider";
 import { FormField } from "@/components/form-field";
+import { SubmitButton } from "@/components/submit-button";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -13,7 +14,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { ApiError, apiFetch } from "@/lib/api";
+import { apiFetch, invalidFields, notifyError } from "@/lib/api";
+import { MAX_INT, validateWholeNumber } from "@/lib/validation";
 
 interface AddSeatsDialogProps {
   event: Event | null;
@@ -31,32 +33,34 @@ export function AddSeatsDialog({
 }: AddSeatsDialogProps) {
   const { token } = useAuth();
   const [seatsInput, setSeatsInput] = useState("");
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | undefined>();
   const [submitting, setSubmitting] = useState(false);
 
   if (!event) return null;
 
-  const seats = Number(seatsInput);
-  const valid =
-    seatsInput.trim() !== "" && Number.isInteger(seats) && seats >= 1;
-
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (!event || !valid) return;
+    if (!event) return;
+    const clientError =
+      validateWholeNumber(seatsInput, 1) ??
+      (Number(seatsInput) > MAX_INT - event.seatsAvailable
+        ? "That would exceed the maximum number of seats"
+        : undefined);
+    setError(clientError);
+    if (clientError) return;
+
     setSubmitting(true);
-    setError(null);
     try {
       const updated = await apiFetch<Event>(
         `/api/events/${event.id}/add-seats`,
-        {
-          method: "POST",
-          body: { seats },
-          token,
-        },
+        { method: "POST", body: { seats: Number(seatsInput) }, token },
       );
       onAdded(updated);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Could not add seats");
+      if (invalidFields(err).includes("seats")) {
+        setError("Enter a whole number of at least 1");
+      }
+      notifyError(err, "Could not add seats");
     } finally {
       setSubmitting(false);
     }
@@ -87,12 +91,11 @@ export function AddSeatsDialog({
             inputMode="numeric"
             required
             value={seatsInput}
-            onChange={(e) => setSeatsInput(e.target.value)}
-            error={
-              seatsInput !== "" && !valid
-                ? "Enter a whole number of at least 1"
-                : (error ?? undefined)
-            }
+            onChange={(e) => {
+              setSeatsInput(e.target.value);
+              setError(undefined);
+            }}
+            error={error}
           />
           <DialogFooter>
             <Button
@@ -103,9 +106,9 @@ export function AddSeatsDialog({
             >
               Cancel
             </Button>
-            <Button type="submit" disabled={!valid || submitting}>
-              {submitting ? "Adding…" : "Add seats"}
-            </Button>
+            <SubmitButton pending={submitting} pendingLabel="Adding…">
+              Add seats
+            </SubmitButton>
           </DialogFooter>
         </form>
       </DialogContent>

@@ -3,38 +3,34 @@
 import type { Event, EventCategory } from "@repo/types";
 import { useState, type ComponentProps, type FormEvent } from "react";
 import { FormField } from "@/components/form-field";
-import { Button } from "@/components/ui/button";
+import { SubmitButton } from "@/components/submit-button";
 import { Label } from "@/components/ui/label";
 import {
   NativeSelect,
   NativeSelectOption,
 } from "@/components/ui/native-select";
-import { ApiError, invalidFields } from "@/lib/api";
+import { ApiError, invalidFields, notifyError } from "@/lib/api";
 import { isoToLocalInput, localInputToIso } from "@/lib/datetime-local";
 import { CATEGORY_LABELS } from "@/lib/format";
+import {
+  hasErrors,
+  validateEventForm,
+  type EventFormValues,
+  type FieldErrors,
+} from "@/lib/validation";
 
 /** Body for POST /api/events and PUT /api/events/:id. */
 export interface EventPayload {
   code: string;
   name: string;
   venue: string;
-  category: EventCategory | "";
-  dateTime: string | null;
-  ticketPrice: string;
-  seatsAvailable: number | string;
-}
-
-interface FormValues {
-  code: string;
-  name: string;
-  venue: string;
-  category: EventCategory | "";
+  category: EventCategory;
   dateTime: string;
   ticketPrice: string;
-  seatsAvailable: string;
+  seatsAvailable: number;
 }
 
-type Field = keyof FormValues;
+type Field = keyof EventFormValues;
 
 const FIELD_LABELS: Record<Field, string> = {
   code: "Code",
@@ -46,7 +42,7 @@ const FIELD_LABELS: Record<Field, string> = {
   seatsAvailable: "Seats available",
 };
 
-function initialValues(event?: Event): FormValues {
+function initialValues(event?: Event): EventFormValues {
   if (!event) {
     return {
       code: "",
@@ -69,19 +65,16 @@ function initialValues(event?: Event): FormValues {
   };
 }
 
-function toPayload(values: FormValues): EventPayload {
-  const seats = values.seatsAvailable.trim();
+/** Only called after validateEventForm passed. */
+function toPayload(values: EventFormValues): EventPayload {
   return {
-    code: values.code,
-    name: values.name,
-    venue: values.venue,
-    category: values.category,
-    dateTime: localInputToIso(values.dateTime),
+    code: values.code.trim(),
+    name: values.name.trim(),
+    venue: values.venue.trim(),
+    category: values.category as EventCategory,
+    dateTime: localInputToIso(values.dateTime) as string,
     ticketPrice: values.ticketPrice.trim(),
-    // Send a number when it parses so the API's integer check applies;
-    // otherwise send the raw text so the API reports the field.
-    seatsAvailable:
-      seats !== "" && !Number.isNaN(Number(seats)) ? Number(seats) : seats,
+    seatsAvailable: Number(values.seatsAvailable),
   };
 }
 
@@ -92,44 +85,46 @@ interface EventFormProps {
   onSubmit: (payload: EventPayload) => Promise<void>;
 }
 
-/** Shared create/edit form. Shows API validation and duplicate-code errors per field. */
+/**
+ * Shared create/edit form. Validates against the API's rules before
+ * submitting (P3), then maps API errors back onto fields; a duplicate code
+ * (business rule 1) is reported on the code field.
+ */
 export function EventForm({ event, submitLabel, onSubmit }: EventFormProps) {
-  const [values, setValues] = useState<FormValues>(() => initialValues(event));
-  const [fieldErrors, setFieldErrors] = useState<
-    Partial<Record<Field, string>>
-  >({});
-  const [error, setError] = useState<string | null>(null);
+  const [values, setValues] = useState<EventFormValues>(() =>
+    initialValues(event),
+  );
+  const [errors, setErrors] = useState<FieldErrors<Field>>({});
   const [submitting, setSubmitting] = useState(false);
 
-  const update = (field: Field) => (e: { target: { value: string } }) =>
+  const update = (field: Field) => (e: { target: { value: string } }) => {
     setValues((prev) => ({ ...prev, [field]: e.target.value }));
+    setErrors((prev) => ({ ...prev, [field]: undefined }));
+  };
 
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    const clientErrors = validateEventForm(values);
+    setErrors(clientErrors);
+    if (hasErrors(clientErrors)) return;
+
     setSubmitting(true);
-    setError(null);
-    setFieldErrors({});
     try {
       await onSubmit(toPayload(values));
     } catch (err) {
       if (err instanceof ApiError && err.status === 409) {
-        // Unique event code (business rule 1).
-        setFieldErrors({ code: "Another event already uses this code" });
-        setError(err.message);
+        setErrors({ code: "Another event already uses this code" });
       } else {
-        const fields = invalidFields(err) as Field[];
-        setFieldErrors(
+        setErrors(
           Object.fromEntries(
-            fields.map((f) => [
+            (invalidFields(err) as Field[]).map((f) => [
               f,
               `Enter a valid ${FIELD_LABELS[f]?.toLowerCase() ?? f}`,
             ]),
           ),
         );
-        setError(
-          err instanceof ApiError ? err.message : "Could not save the event",
-        );
       }
+      notifyError(err, "Could not save the event");
       setSubmitting(false);
     }
   }
@@ -144,19 +139,17 @@ export function EventForm({ event, submitLabel, onSubmit }: EventFormProps) {
       required
       value={values[field]}
       onChange={update(field)}
-      error={fieldErrors[field]}
+      error={errors[field]}
       {...props}
     />
   );
 
   return (
-    <form onSubmit={handleSubmit} noValidate className="grid max-w-xl gap-4">
-      {error ? (
-        <p role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
-      ) : null}
-
+    <form
+      onSubmit={handleSubmit}
+      noValidate
+      className="grid w-full max-w-xl gap-4"
+    >
       {textField("code", { autoComplete: "off" })}
       {textField("name")}
       {textField("venue")}
@@ -169,9 +162,9 @@ export function EventForm({ event, submitLabel, onSubmit }: EventFormProps) {
           required
           value={values.category}
           onChange={update("category")}
-          aria-invalid={fieldErrors.category ? true : undefined}
+          aria-invalid={errors.category ? true : undefined}
           aria-describedby={
-            fieldErrors.category ? "event-category-error" : undefined
+            errors.category ? "event-category-error" : undefined
           }
         >
           <NativeSelectOption value="" disabled>
@@ -183,31 +176,37 @@ export function EventForm({ event, submitLabel, onSubmit }: EventFormProps) {
             </NativeSelectOption>
           ))}
         </NativeSelect>
-        {fieldErrors.category ? (
+        {errors.category ? (
           <p id="event-category-error" className="text-sm text-destructive">
-            {fieldErrors.category}
+            {errors.category}
           </p>
         ) : null}
       </div>
 
       {textField("dateTime", { type: "datetime-local" })}
-      {textField("ticketPrice", {
-        type: "number",
-        min: "0",
-        step: "0.01",
-        inputMode: "decimal",
-      })}
-      {textField("seatsAvailable", {
-        type: "number",
-        min: "0",
-        step: "1",
-        inputMode: "numeric",
-      })}
+      <div className="grid gap-4 sm:grid-cols-2">
+        {textField("ticketPrice", {
+          type: "number",
+          min: "0",
+          step: "0.01",
+          inputMode: "decimal",
+        })}
+        {textField("seatsAvailable", {
+          type: "number",
+          min: "0",
+          step: "1",
+          inputMode: "numeric",
+        })}
+      </div>
 
       <div>
-        <Button type="submit" disabled={submitting}>
-          {submitting ? "Saving…" : submitLabel}
-        </Button>
+        <SubmitButton
+          className="w-full sm:w-auto"
+          pending={submitting}
+          pendingLabel="Saving…"
+        >
+          {submitLabel}
+        </SubmitButton>
       </div>
     </form>
   );

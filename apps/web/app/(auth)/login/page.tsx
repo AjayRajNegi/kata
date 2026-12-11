@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { useAuth } from "@/components/auth-provider";
 import { FormField } from "@/components/form-field";
-import { Button } from "@/components/ui/button";
+import { SubmitButton } from "@/components/submit-button";
 import {
   Card,
   CardContent,
@@ -15,32 +15,44 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { ApiError, apiFetch, invalidFields } from "@/lib/api";
+import { apiFetch, invalidFields, notifyError } from "@/lib/api";
+import { hasErrors, validateLogin, type FieldErrors } from "@/lib/validation";
+
+type Field = "email" | "password";
 
 export default function LoginPage() {
   const router = useRouter();
   const { signIn } = useAuth();
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [badFields, setBadFields] = useState<string[]>([]);
+  const [values, setValues] = useState({ email: "", password: "" });
+  const [errors, setErrors] = useState<FieldErrors<Field>>({});
   const [submitting, setSubmitting] = useState(false);
+
+  const update = (field: Field) => (e: { target: { value: string } }) => {
+    setValues((prev) => ({ ...prev, [field]: e.target.value }));
+    setErrors((prev) => ({ ...prev, [field]: undefined }));
+  };
 
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    const clientErrors = validateLogin(values);
+    setErrors(clientErrors);
+    if (hasErrors(clientErrors)) return;
+
     setSubmitting(true);
-    setError(null);
-    setBadFields([]);
     try {
       const auth = await apiFetch<AuthResponse>("/api/auth/login", {
         method: "POST",
-        body: { email, password },
+        body: values,
       });
       signIn(auth);
       router.replace("/events");
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Something went wrong");
-      setBadFields(invalidFields(err));
+      setErrors(
+        Object.fromEntries(
+          invalidFields(err).map((f) => [f, "This field is required"]),
+        ),
+      );
+      notifyError(err, "Could not log in");
       setSubmitting(false);
     }
   }
@@ -53,22 +65,15 @@ export default function LoginPage() {
       </CardHeader>
       <form onSubmit={handleSubmit} noValidate>
         <CardContent className="grid gap-4">
-          {error ? (
-            <p role="alert" className="text-sm text-destructive">
-              {error}
-            </p>
-          ) : null}
           <FormField
             id="email"
             label="Email"
             type="email"
             autoComplete="email"
             required
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            error={
-              badFields.includes("email") ? "Email is required" : undefined
-            }
+            value={values.email}
+            onChange={update("email")}
+            error={errors.email}
           />
           <FormField
             id="password"
@@ -76,19 +81,19 @@ export default function LoginPage() {
             type="password"
             autoComplete="current-password"
             required
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            error={
-              badFields.includes("password")
-                ? "Password is required"
-                : undefined
-            }
+            value={values.password}
+            onChange={update("password")}
+            error={errors.password}
           />
         </CardContent>
         <CardFooter className="mt-4 flex flex-col gap-3">
-          <Button type="submit" className="w-full" disabled={submitting}>
-            {submitting ? "Logging in…" : "Log in"}
-          </Button>
+          <SubmitButton
+            className="w-full"
+            pending={submitting}
+            pendingLabel="Logging in…"
+          >
+            Log in
+          </SubmitButton>
           <p className="text-sm text-muted-foreground">
             No account?{" "}
             <Link href="/register" className="underline underline-offset-4">

@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { useAuth } from "@/components/auth-provider";
 import { FormField } from "@/components/form-field";
-import { Button } from "@/components/ui/button";
+import { SubmitButton } from "@/components/submit-button";
 import {
   Card,
   CardContent,
@@ -15,39 +15,55 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { ApiError, apiFetch, invalidFields } from "@/lib/api";
+import { ApiError, apiFetch, invalidFields, notifyError } from "@/lib/api";
+import {
+  hasErrors,
+  validateRegister,
+  type FieldErrors,
+} from "@/lib/validation";
+
+type Field = "name" | "email" | "password";
 
 export default function RegisterPage() {
   const router = useRouter();
   const { signIn } = useAuth();
-  const [name, setName] = useState("");
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [badFields, setBadFields] = useState<string[]>([]);
+  const [values, setValues] = useState({ name: "", email: "", password: "" });
+  const [errors, setErrors] = useState<FieldErrors<Field>>({});
   const [submitting, setSubmitting] = useState(false);
+
+  const update = (field: Field) => (e: { target: { value: string } }) => {
+    setValues((prev) => ({ ...prev, [field]: e.target.value }));
+    setErrors((prev) => ({ ...prev, [field]: undefined }));
+  };
 
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    const clientErrors = validateRegister(values);
+    setErrors(clientErrors);
+    if (hasErrors(clientErrors)) return;
+
     setSubmitting(true);
-    setError(null);
-    setBadFields([]);
     try {
       const auth = await apiFetch<AuthResponse>("/api/auth/register", {
         method: "POST",
-        body: { name, email, password },
+        body: values,
       });
       signIn(auth);
       router.replace("/events");
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Something went wrong");
-      setBadFields(invalidFields(err));
+      if (err instanceof ApiError && err.status === 409) {
+        setErrors({ email: "An account with this email already exists" });
+      } else {
+        setErrors(
+          Object.fromEntries(
+            invalidFields(err).map((f) => [f, "This field is required"]),
+          ),
+        );
+      }
+      notifyError(err, "Could not create your account");
       setSubmitting(false);
     }
   }
-
-  const fieldError = (field: string, label: string) =>
-    badFields.includes(field) ? `${label} is required` : undefined;
 
   return (
     <Card>
@@ -57,19 +73,14 @@ export default function RegisterPage() {
       </CardHeader>
       <form onSubmit={handleSubmit} noValidate>
         <CardContent className="grid gap-4">
-          {error ? (
-            <p role="alert" className="text-sm text-destructive">
-              {error}
-            </p>
-          ) : null}
           <FormField
             id="name"
             label="Name"
             autoComplete="name"
             required
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            error={fieldError("name", "Name")}
+            value={values.name}
+            onChange={update("name")}
+            error={errors.name}
           />
           <FormField
             id="email"
@@ -77,9 +88,9 @@ export default function RegisterPage() {
             type="email"
             autoComplete="email"
             required
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            error={fieldError("email", "Email")}
+            value={values.email}
+            onChange={update("email")}
+            error={errors.email}
           />
           <FormField
             id="password"
@@ -87,15 +98,19 @@ export default function RegisterPage() {
             type="password"
             autoComplete="new-password"
             required
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            error={fieldError("password", "Password")}
+            value={values.password}
+            onChange={update("password")}
+            error={errors.password}
           />
         </CardContent>
         <CardFooter className="mt-4 flex flex-col gap-3">
-          <Button type="submit" className="w-full" disabled={submitting}>
-            {submitting ? "Creating account…" : "Register"}
-          </Button>
+          <SubmitButton
+            className="w-full"
+            pending={submitting}
+            pendingLabel="Creating account…"
+          >
+            Register
+          </SubmitButton>
           <p className="text-sm text-muted-foreground">
             Already have an account?{" "}
             <Link href="/login" className="underline underline-offset-4">

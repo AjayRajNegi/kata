@@ -9,7 +9,8 @@
     "start": "node dist/index.js",
     "lint": "eslint . --max-warnings 0",
     "check-types": "prisma generate && tsc --noEmit",
-    "prisma:generate": "prisma generate"
+    "prisma:generate": "prisma generate",
+    "test": "prisma generate && jest --runInBand"
   },
   "dependencies": {
     "@prisma/adapter-pg": "7.10.1",
@@ -17,15 +18,23 @@
     "@repo/types": "*",
     "bcryptjs": "3.0.3",
     "dotenv": "18.0.10",
-    "express": "5.3.0"
+    "express": "5.3.0",
+    "jsonwebtoken": "9.0.3"
   },
   "devDependencies": {
+    "@jest/globals": "30.5.2",
     "@repo/eslint-config": "*",
     "@repo/typescript-config": "*",
+    "@swc/core": "1.16.30",
+    "@swc/jest": "0.2.39",
     "@types/express": "5.0.6",
+    "@types/jsonwebtoken": "9.0.10",
     "@types/node": "26.4.1",
+    "@types/supertest": "7.2.1",
     "eslint": "10.9.1",
+    "jest": "30.5.2",
     "prisma": "7.10.1",
+    "supertest": "7.3.2",
     "typescript": "7.0.2"
   }
 }

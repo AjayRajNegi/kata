@@ -1,7 +1,7 @@
 description: Implement an approved task.
 ---
 
-Implement task `S5` to `S6`.
+Implement task `A1` to `A4`.
 
 ## Before coding
 
@@ -19,13 +19,12 @@ DO NOT test the code, I will do it myself.
 
 ## Implementation rules
 
-1. Implement `S5` to `S6`.
+1. Implement `A1` to `A4`.
 2. Do not implement functionality listed as out of scope.
 3. Preserve existing behavior outside this task.
 4. Do not introduce new dependencies unless the task explicitly
    requires one.
 5. Do not silently make product or architectural decisions.
-6. DO NOT use the latest prisma orm version, use version 7. 
 
 ## Scope
 

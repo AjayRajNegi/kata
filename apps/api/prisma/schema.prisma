@@ -1,0 +1,61 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  USER
+  ADMIN
+}
+
+enum EventCategory {
+  CONCERT
+  CONFERENCE
+  SPORTS
+  THEATRE
+}
+
+enum BookingStatus {
+  CONFIRMED
+  CANCELLED
+}
+
+model User {
+  id        String    @id @default(cuid())
+  email     String    @unique
+  password  String // bcrypt hash
+  name      String
+  role      Role      @default(USER)
+  bookings  Booking[]
+  createdAt DateTime  @default(now())
+}
+
+model Event {
+  id             String        @id @default(cuid())
+  code           String        @unique
+  name           String
+  venue          String
+  category       EventCategory
+  dateTime       DateTime
+  ticketPrice    Decimal       @db.Decimal(10, 2)
+  seatsAvailable Int
+  bookings       Booking[]
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+}
+
+model Booking {
+  id         String        @id @default(cuid())
+  user       User          @relation(fields: [userId], references: [id])
+  userId     String
+  event      Event         @relation(fields: [eventId], references: [id])
+  eventId    String
+  tickets    Int
+  totalPrice Decimal       @db.Decimal(10, 2) // price locked at booking time
+  status     BookingStatus @default(CONFIRMED)
+  bookedAt   DateTime      @default(now())
+}

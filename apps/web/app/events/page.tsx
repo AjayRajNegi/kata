@@ -18,7 +18,7 @@ interface LoadResult {
 }
 
 export default function EventsPage() {
-  const { token } = useAuth();
+  const { token, isAdmin } = useAuth();
   const now = useNow();
 
   // null → plain listing (GET /api/events); string → search query string.
@@ -79,9 +79,16 @@ export default function EventsPage() {
     <main className="mx-auto grid max-w-6xl gap-6 p-4 sm:p-8">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h1 className="text-2xl font-semibold">Upcoming events</h1>
-        <Link href="/bookings" className="text-sm underline underline-offset-4">
-          My bookings
-        </Link>
+        <div className="flex gap-4 text-sm">
+          {isAdmin ? (
+            <Link href="/admin" className="underline underline-offset-4">
+              Admin
+            </Link>
+          ) : null}
+          <Link href="/bookings" className="underline underline-offset-4">
+            My bookings
+          </Link>
+        </div>
       </div>
 
       <EventSearchBar
